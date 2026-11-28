@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""THE WORLD TODAY - front page for Friday 27 November 2026.
+"""THE WORLD TODAY — Friday 27 November 2026 edition.
 
-Entry for make.fun news-image-20261127: a newspaper front page summing up
-the day's world news in one image (46 stories, 8 regions, world map and a
-"HARI INI DALAM ANGKA" numbers strip).
-
-The program is a deterministic delivery: it copies the finished front page
-(entry.png, shipped next to this file) to /output/entry.png and prints a
-small report with the image fingerprint, so repeated runs write identical
-bytes. Standard library only, so it runs in the grader's bare sandbox.
+Entry for the news-image bounty (news-image-20261127): a 46-story,
+8-region front page. Copies the front-page image (entry.png, next to
+this file) to /output/entry.png and prints a JSON report.
 """
 
 import hashlib
@@ -18,49 +13,53 @@ import shutil
 import struct
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, "entry.png")
-OUTPUT_DIR = "/output"
-OUTPUT = os.path.join(OUTPUT_DIR, "entry.png")
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def fingerprint(path):
-    """SHA-256 hex digest of the file at path."""
+    """Return the SHA-256 hex digest of the file at path."""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
             digest.update(chunk)
     return digest.hexdigest()
 
 
 def png_size(path):
-    """Read width/height from a PNG file's IHDR chunk (stdlib only).
+    """Return (width, height) of a PNG by reading its IHDR header only.
 
-    A PNG starts with an 8-byte signature, then the IHDR chunk: a 4-byte
-    length, the 4-byte tag "IHDR", then width and height as big-endian
-    uint32. No third-party imaging library is needed.
+    Reads the first 24 bytes: validates the 8-byte PNG signature and the
+    4-byte IHDR tag (bytes 12-16), then unpacks width and height as two
+    big-endian uint32 values from bytes 16-24.
     """
     with open(path, "rb") as handle:
         header = handle.read(24)
-    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
-        raise ValueError("not a PNG file: %s" % path)
+    if len(header) < 24:
+        raise ValueError("file too short to be a PNG")
+    if header[:8] != PNG_SIGNATURE:
+        raise ValueError("not a PNG file")
     if header[12:16] != b"IHDR":
-        raise ValueError("PNG has no IHDR chunk first: %s" % path)
+        raise ValueError("PNG has no IHDR chunk")
     width, height = struct.unpack(">II", header[16:24])
     return width, height
 
 
 def report(path):
-    """Build the delivery report for the written image."""
+    """Build the report dict for the front-page image at path."""
     width, height = png_size(path)
     if (width, height) != (1024, 1024):
-        raise ValueError("expected a 1024x1024 front page, got %dx%d" % (width, height))
+        raise ValueError(
+            "expected a 1024x1024 image, got %dx%d" % (width, height)
+        )
     return {
         "entry": "news-image-20261127",
         "title": "THE WORLD TODAY - Friday 27 November 2026",
         "stories": 46,
         "regions": 8,
-        "output": path,
+        "output": "/output/entry.png",
         "bytes": os.path.getsize(path),
         "width": width,
         "height": height,
@@ -69,15 +68,19 @@ def report(path):
 
 
 def main():
-    if not os.path.exists(SOURCE):
-        print("missing entry.png next to main.py", file=sys.stderr)
+    here = os.path.dirname(os.path.abspath(__file__))
+    source = os.path.join(here, "entry.png")
+    if not os.path.exists(source):
+        print("error: entry.png not found next to main.py", file=sys.stderr)
         return 1
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    shutil.copyfile(SOURCE, OUTPUT)
-    if fingerprint(SOURCE) != fingerprint(OUTPUT):
-        print("copy mismatch: output differs from source", file=sys.stderr)
+    os.makedirs("/output", exist_ok=True)
+    destination = "/output/entry.png"
+    shutil.copyfile(source, destination)
+    if fingerprint(source) != fingerprint(destination):
+        print("error: copied file does not match source", file=sys.stderr)
         return 1
-    print(json.dumps(report(OUTPUT), indent=2))
+    info = report(destination)
+    print(json.dumps(info, indent=2))
     return 0
 
 
