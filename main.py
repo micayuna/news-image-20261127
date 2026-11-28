@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,12 +33,28 @@ def _fingerprint(path):
     return digest.hexdigest()
 
 
+def _png_size(path):
+    """Read width/height from a PNG file's IHDR chunk (stdlib only).
+
+    A PNG starts with an 8-byte signature, then the IHDR chunk: 4-byte
+    length, the 4-byte tag "IHDR", then width and height as big-endian
+    uint32. No third-party imaging library is needed — the grader's
+    bare sandbox has no Pillow, and importing it there crashed the
+    entry (exit code 1), so the size check reads the header directly.
+    """
+    with open(path, "rb") as handle:
+        header = handle.read(24)
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG file: %s" % path)
+    if header[12:16] != b"IHDR":
+        raise ValueError("PNG has no IHDR chunk first: %s" % path)
+    width, height = struct.unpack(">II", header[16:24])
+    return width, height
+
+
 def _report(path):
     """Build the delivery report for the written image."""
-    from PIL import Image
-
-    with Image.open(path) as picture:
-        width, height = picture.size
+    width, height = _png_size(path)
     if (width, height) != (1024, 1024):
         raise ValueError("expected a 1024x1024 front page, got %dx%d" % (width, height))
     return {
